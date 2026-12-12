@@ -1,44 +1,111 @@
 import streamlit as st
+import os
 from google import genai
 
+# Page Configuration
 st.set_page_config(
     page_title="AI Assistant",
     page_icon="🤖",
-    layout="centered",
+    layout="wide"
 )
 
-st.title("🤖 AI Assistant")
-st.write("Welcome! Ask me anything and get AI powered answers.")
+# API Key - Hidden from users
+try:
+    API_KEY = st.secrets["GEMINI_API_KEY"]
+except Exception:
+    API_KEY = os.getenv("GEMINI_API_KEY", "")
 
-api_key = st.sidebar.text_input("Enter your API key:", type="password")
+if not API_KEY:
+    st.error("AI Assistant is temporarily unavailable.")
+    st.stop()
 
-# 1. History ke liye list banao (sirf pehli baar)
+# Gemini Client
+client = genai.Client(api_key=API_KEY)
+
+MODEL = "gemini-3.5-flash-lite"
+
+# Initialize Chat History
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-# 2. Purane messages dikhao
+# Application Title
+st.title("🤖 AI Assistant")
+st.write("Welcome! Ask me anything and get AI powered answers.")
+
+st.divider()
+
+# Clear Chat Button
+if st.button("🗑️ Clear Chat"):
+    st.session_state.messages = []
+    st.rerun()
+
+# Display Previous Messages
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
-        st.write(message["content"])
+        st.markdown(message["content"])
 
-# 3. Naya question lo
-question = st.chat_input("Ask me anything...")
+# Chat Input
+user_input = st.chat_input("Ask me anything...")
 
-if question:
-    st.session_state.messages.append({"role": "user", "content": question})
+if user_input:
 
-    if api_key:
-        try:
-            client = genai.Client(api_key=api_key)
-            response = client.models.generate_content(
-                model="gemini-3.5-flash-lite",
-                contents=question,
-            )
-            answer = response.text
-        except Exception as e:
-            answer = f"Error: {e}"
-    else:
-        answer = "Please enter your Gemini API key in the sidebar."
+    # Display User Message
+    st.session_state.messages.append({
+        "role": "user",
+        "content": user_input
+    })
 
-    st.session_state.messages.append({"role": "assistant", "content": answer})
-    st.rerun()
+    with st.chat_message("user"):
+        st.markdown(user_input)
+
+    # Generate AI Response
+    with st.chat_message("assistant"):
+
+        with st.spinner("AI is thinking..."):
+
+            try:
+                conversation = ""
+
+                for message in st.session_state.messages:
+                    if message["role"] == "user":
+                        conversation += f"User: {message['content']}\n"
+                    else:
+                        conversation += f"Assistant: {message['content']}\n"
+
+                prompt = f"""
+You are a helpful, intelligent AI assistant.
+
+Instructions:
+1. Answer clearly and accurately.
+2. Use simple language when appropriate.
+3. Be friendly and professional.
+4. Remember the previous conversation.
+5. Give detailed answers when necessary.
+
+Conversation:
+{conversation}
+
+Assistant:
+"""
+
+                response = client.models.generate_content(
+                    model=MODEL,
+                    contents=prompt
+                )
+
+                answer = response.text
+
+                if not answer:
+                    answer = "I could not generate a response. Please try again."
+
+                st.markdown(answer)
+
+                st.session_state.messages.append({
+                    "role": "assistant",
+                    "content": answer
+                })
+
+            except Exception:
+                st.error(
+                    "AI is temporarily unavailable. Please try again later."
+                )
